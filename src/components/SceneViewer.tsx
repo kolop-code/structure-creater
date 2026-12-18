@@ -1,0 +1,236 @@
+import {JSX, useEffect, useRef} from "react";
+import {createScene, getThree} from "block-model-renderer";
+import {getMinecraftAssets} from "../../public/utilities/minecraftRenderer";
+import {loadScene} from "../../public/utilities/utilities";
+
+type SceneViewerProps = {
+    file?: File;
+};
+
+export function SceneViewer({file}: SceneViewerProps):JSX.Element {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas || !file) return;
+
+        let animationFrame = 0;
+        let renderer: InstanceType<Awaited<ReturnType<typeof getThree>>["WebGLRenderer"]> | null = null;
+        let disposed = false;
+        const pressedKeys = new Set<string>();
+        let rotating = false;
+        let lastPointerX = 0;
+        let lastPointerY = 0;
+        let lastFrameTime = 0;
+        const movementSpeed = 200;
+        const mouseSensitivity = 0.003;
+
+        const onKeyDown = (event: KeyboardEvent) => {
+            const key = event.key.toLowerCase();
+            if (["w", "a", "s", "d", "e", "q", "shift"].includes(key)) {
+                if (key !== "shift") event.preventDefault();
+                pressedKeys.add(key);
+            }
+        };
+        const onKeyUp = (event: KeyboardEvent) => pressedKeys.delete(event.key.toLowerCase());
+        const onWindowBlur = () => pressedKeys.clear();
+        const onPointerDown = (event: PointerEvent) => {
+            if (event.button !== 2) return;
+            rotating = true;
+            lastPointerX = event.clientX;
+            lastPointerY = event.clientY;
+            void canvas.requestPointerLock();
+            event.preventDefault();
+        };
+        const onPointerMove = (event: PointerEvent) => {
+            if (!rotating) return;
+            const pointerLocked = document.pointerLockElement === canvas;
+            const deltaX = pointerLocked ? event.movementX : event.clientX - lastPointerX;
+            const deltaY = pointerLocked ? event.movementY : event.clientY - lastPointerY;
+            lastPointerX = event.clientX;
+            lastPointerY = event.clientY;
+            rotateCamera?.(deltaX, deltaY);
+        };
+        const stopRotating = (event: PointerEvent) => {
+            if (event.button !== 2) return;
+            rotating = false;
+            if (document.pointerLockElement === canvas) document.exitPointerLock();
+        };
+        const cancelRotation = () => {
+            rotating = false;
+            if (document.pointerLockElement === canvas) document.exitPointerLock();
+        };
+        const onPointerLockChange = () => {
+            if (document.pointerLockElement !== canvas) rotating = false;
+        };
+        const onContextMenu = (event: MouseEvent) => event.preventDefault();
+
+        let rotateCamera: ((deltaX: number, deltaY: number) => void) | undefined;
+
+        async function initialize() {
+            const THREE = await getThree();
+
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87ceeb);
+
+            const camera = new THREE.PerspectiveCamera(
+                60,
+                1,
+                0.1,
+                1000
+            );
+
+            camera.position.set(160, 160, 160);
+            camera.lookAt(0, 0, 0);
+            camera.rotation.order = "YXZ";
+            let yaw = Math.atan2(-camera.getWorldDirection(new THREE.Vector3()).x, -camera.getWorldDirection(new THREE.Vector3()).z);
+            let pitch = Math.asin(camera.getWorldDirection(new THREE.Vector3()).y);
+            rotateCamera = (deltaX, deltaY) => {
+                yaw -= deltaX * mouseSensitivity;
+                pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, pitch - deltaY * mouseSensitivity));
+                camera.rotation.set(pitch, yaw, 0);
+            };
+
+            renderer = new THREE.WebGLRenderer({
+                canvas,
+                antialias: true
+            });
+
+            renderer.setPixelRatio(
+                Math.min(window.devicePixelRatio, 2)
+            );
+
+            const resizeObserver = new ResizeObserver(() => {
+                if (!canvas || !renderer) return;
+                const width = canvas.clientWidth;
+                const height = canvas.clientHeight;
+                if (!width || !height) return;
+                camera.aspect = width / height;
+                camera.updateProjectionMatrix();
+                renderer.setSize(width, height, false);
+            });
+            if (canvas) resizeObserver.observe(canvas);
+            const initialWidth = canvas?.clientWidth;
+            const initialHeight = canvas?.clientHeight;
+            if (initialWidth && initialHeight) {
+                camera.aspect = initialWidth / initialHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(initialWidth, initialHeight, false);
+            }
+
+            // Draw the background while the compressed schematic and models load.
+            function render() {
+                if (disposed || !renderer) return;
+                const now = performance.now();
+                const delta = lastFrameTime ? Math.min((now - lastFrameTime) / 1000, 0.05) : 0;
+                lastFrameTime = now;
+                if (delta) {
+                    const forward = camera.getWorldDirection(new THREE.Vector3());
+                    const horizontalForward = forward.clone();
+                    horizontalForward.y = 0;
+                    horizontalForward.normalize();
+                    const right = new THREE.Vector3().crossVectors(horizontalForward, camera.up).normalize();
+                    const movement = new THREE.Vector3();
+                    if (pressedKeys.has("w")) movement.add(forward);
+                    if (pressedKeys.has("s")) movement.sub(forward);
+                    if (pressedKeys.has("d")) movement.add(right);
+                    if (pressedKeys.has("a")) movement.sub(right);
+                    if (pressedKeys.has("e")) movement.y += 1;
+                    if (pressedKeys.has("q")) movement.y -= 1;
+                    const speedMultiplier = pressedKeys.has("shift") ? 3 : 1;
+                    if (movement.lengthSq()) camera.position.add(movement.normalize().multiplyScalar(movementSpeed * speedMultiplier * delta));
+                }
+                renderer.render(scene, camera);
+                animationFrame = requestAnimationFrame(render);
+            }
+            render();
+
+            if (file === undefined) return;
+            const decoded = await loadScene(file);
+
+            if (disposed) {
+                resizeObserver.disconnect();
+                return;
+            }
+
+            if (decoded.length) {
+                const min = [Infinity, Infinity, Infinity];
+                const max = [-Infinity, -Infinity, -Infinity];
+                for (const {pos} of decoded) for (let axis = 0; axis < 3; axis++) {
+                    min[axis] = Math.min(min[axis], pos[axis]);
+                    max[axis] = Math.max(max[axis], pos[axis]);
+                }
+                const center = min.map((value, axis) => (value + max[axis]) / 2);
+                const radius = Math.max(...max.map((value, axis) => value - min[axis]), 1) * 1.25;
+                camera.far = Math.max(10000, radius * 20); // render distance
+                camera.position.set(center[0] + radius, center[1] + radius, center[2] + radius);
+                camera.lookAt(center[0], center[1], center[2]);
+                camera.updateProjectionMatrix();
+            }
+
+            const assets = await getMinecraftAssets();
+            if (disposed) {
+                resizeObserver.disconnect();
+                return;
+            }
+
+            // Create Minecraft scene
+            const handle = await createScene(assets, decoded, {
+                // Large WorldEdit schematics do not need a full-world lighting solve.
+                // lighting: "none",
+                optimize: true,
+            });
+
+            // Add Minecraft models to Three.js scene
+            scene.add(handle?.group);
+            renderer?.render(scene, camera);
+
+            return () => resizeObserver.disconnect();
+        }
+
+        let cleanup: (() => void) | undefined;
+
+        window.addEventListener("keydown", onKeyDown);
+        window.addEventListener("keyup", onKeyUp);
+        window.addEventListener("blur", onWindowBlur);
+        canvas.addEventListener("pointerdown", onPointerDown);
+        canvas.addEventListener("pointermove", onPointerMove);
+        canvas.addEventListener("pointerup", stopRotating);
+        canvas.addEventListener("pointercancel", cancelRotation);
+        canvas.addEventListener("contextmenu", onContextMenu);
+        document.addEventListener("pointerlockchange", onPointerLockChange);
+
+        initialize().then(result => {
+            cleanup = result;
+        }).catch(error => {
+            console.error(`Could not render ${file.name}`, error);
+        });
+
+        return () => {
+            disposed = true;
+            cancelAnimationFrame(animationFrame);
+            cleanup?.();
+            renderer?.dispose();
+            window.removeEventListener("keydown", onKeyDown);
+            window.removeEventListener("keyup", onKeyUp);
+            window.removeEventListener("blur", onWindowBlur);
+            canvas.removeEventListener("pointerdown", onPointerDown);
+            canvas.removeEventListener("pointermove", onPointerMove);
+            canvas.removeEventListener("pointerup", stopRotating);
+            canvas.removeEventListener("pointercancel", cancelRotation);
+            canvas.removeEventListener("contextmenu", onContextMenu);
+            document.removeEventListener("pointerlockchange", onPointerLockChange);
+            if (document.pointerLockElement === canvas) document.exitPointerLock();
+        };
+    }, [file]);
+
+    return (
+        <canvas ref={canvasRef} style={{
+            position: "fixed",
+            inset: 0,
+            width: "100vw",
+            height: "100vh",
+            display: "block",
+        }}/>
+    );
+}

@@ -1,0 +1,8 @@
+
+.file-picker {
+    position: absolute;
+    top: 50px;
+    left: 50px;
+}
+
+.file-picker__input {}
