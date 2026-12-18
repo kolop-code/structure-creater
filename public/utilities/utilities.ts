@@ -158,7 +158,8 @@ function stateProperties(state: NbtCompound | undefined): Record<string, string>
 }
 
 function blockId(state: NbtCompound | undefined): string | undefined {
-  return asString(state?.Name) ?? asString(state?.name);
+  // Structure NBT palettes commonly use `Name`; some exporters use `id`.
+  return asString(state?.Name) ?? asString(state?.name) ?? asString(state?.id);
 }
 
 function parsePaletteState(value: string): { id: string; properties: Record<string, string> } {
@@ -213,6 +214,7 @@ function loadSpongeSchematic(root: NbtCompound): SceneBlock[] {
       const state = paletteByIndex.get(indices[index]);
       if (!state) throw new Error(`Schematic uses unknown palette index ${indices[index]}.`);
       const { id, properties } = parsePaletteState(state);
+      if (id === 'minecraft:air' || id === 'minecraft:cave_air' || id === 'minecraft:void_air' || id === 'air') continue;
       const x = index % width;
       const z = Math.floor(index / width) % length;
       const y = Math.floor(index / (width * length));
@@ -293,7 +295,10 @@ async function getBytes(source: Blob | ArrayBuffer | Uint8Array | string): Promi
 
 /** Loads a gzip-compressed or raw Sponge .schem / Minecraft structure .nbt file. */
 export async function loadScene(source: Blob | ArrayBuffer | Uint8Array | string): Promise<SceneBlock[]> {
-  const root = new NbtReader(await getBytes(source)).readRoot();
+  let root = new NbtReader(await getBytes(source)).readRoot();
+  // WorldEdit Sponge schematics wrap their actual data in a `Schematic` compound.
+  const schematic = asCompound(root.Schematic);
+  if (schematic) root = schematic;
   if (root.Palette !== undefined || root.BlockData !== undefined || root.Blocks !== undefined && root.Width !== undefined) {
     return loadSpongeSchematic(root);
   }
