@@ -3,12 +3,16 @@ import {createScene, getThree} from "block-model-renderer";
 import {getMinecraftAssets} from "../../public/utilities/minecraftRenderer";
 import {loadScene} from "../../public/utilities/utilities";
 
-export function SceneViewer():JSX.Element {
+type SceneViewerProps = {
+    file?: File;
+};
+
+export function SceneViewer({file}: SceneViewerProps):JSX.Element {
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) return;
+        if (!canvas || !file) return;
 
         let animationFrame = 0;
         let renderer: InstanceType<Awaited<ReturnType<typeof getThree>>["WebGLRenderer"]> | null = null;
@@ -35,18 +39,30 @@ export function SceneViewer():JSX.Element {
             rotating = true;
             lastPointerX = event.clientX;
             lastPointerY = event.clientY;
-            canvas.setPointerCapture(event.pointerId);
+            void canvas.requestPointerLock();
             event.preventDefault();
         };
         const onPointerMove = (event: PointerEvent) => {
             if (!rotating) return;
-            const deltaX = event.clientX - lastPointerX;
-            const deltaY = event.clientY - lastPointerY;
+            const pointerLocked = document.pointerLockElement === canvas;
+            const deltaX = pointerLocked ? event.movementX : event.clientX - lastPointerX;
+            const deltaY = pointerLocked ? event.movementY : event.clientY - lastPointerY;
             lastPointerX = event.clientX;
             lastPointerY = event.clientY;
             rotateCamera?.(deltaX, deltaY);
         };
-        const stopRotating = () => { rotating = false; };
+        const stopRotating = (event: PointerEvent) => {
+            if (event.button !== 2) return;
+            rotating = false;
+            if (document.pointerLockElement === canvas) document.exitPointerLock();
+        };
+        const cancelRotation = () => {
+            rotating = false;
+            if (document.pointerLockElement === canvas) document.exitPointerLock();
+        };
+        const onPointerLockChange = () => {
+            if (document.pointerLockElement !== canvas) rotating = false;
+        };
         const onContextMenu = (event: MouseEvent) => event.preventDefault();
 
         let rotateCamera: ((deltaX: number, deltaY: number) => void) | undefined;
@@ -129,12 +145,9 @@ export function SceneViewer():JSX.Element {
             }
             render();
 
-            const file = await fetch("/test2.schem")
-                .then(res => {
-                    if (!res.ok) throw new Error(`Could not load test2.schem (${res.status})`);
-                    return res.blob();
-                });
+            if (file === undefined) return;
             const decoded = await loadScene(file);
+
             if (disposed) {
                 resizeObserver.disconnect();
                 return;
@@ -149,7 +162,7 @@ export function SceneViewer():JSX.Element {
                 }
                 const center = min.map((value, axis) => (value + max[axis]) / 2);
                 const radius = Math.max(...max.map((value, axis) => value - min[axis]), 1) * 1.25;
-                camera.far = Math.max(1000, radius * 10);
+                camera.far = Math.max(10000, radius * 20); // render distance
                 camera.position.set(center[0] + radius, center[1] + radius, center[2] + radius);
                 camera.lookAt(center[0], center[1], center[2]);
                 camera.updateProjectionMatrix();
@@ -183,13 +196,14 @@ export function SceneViewer():JSX.Element {
         canvas.addEventListener("pointerdown", onPointerDown);
         canvas.addEventListener("pointermove", onPointerMove);
         canvas.addEventListener("pointerup", stopRotating);
-        canvas.addEventListener("pointercancel", stopRotating);
+        canvas.addEventListener("pointercancel", cancelRotation);
         canvas.addEventListener("contextmenu", onContextMenu);
+        document.addEventListener("pointerlockchange", onPointerLockChange);
 
         initialize().then(result => {
             cleanup = result;
         }).catch(error => {
-            console.error("Could not render test2.schem", error);
+            console.error(`Could not render ${file.name}`, error);
         });
 
         return () => {
@@ -203,10 +217,12 @@ export function SceneViewer():JSX.Element {
             canvas.removeEventListener("pointerdown", onPointerDown);
             canvas.removeEventListener("pointermove", onPointerMove);
             canvas.removeEventListener("pointerup", stopRotating);
-            canvas.removeEventListener("pointercancel", stopRotating);
+            canvas.removeEventListener("pointercancel", cancelRotation);
             canvas.removeEventListener("contextmenu", onContextMenu);
+            document.removeEventListener("pointerlockchange", onPointerLockChange);
+            if (document.pointerLockElement === canvas) document.exitPointerLock();
         };
-    }, []);
+    }, [file]);
 
     return (
         <canvas ref={canvasRef} style={{

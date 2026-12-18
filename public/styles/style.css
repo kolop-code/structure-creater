@@ -5,6 +5,6 @@
 @import url(tokens.css) layer(tokens);
 @import url(base.css) layer(base);
 
-@import url(components/scene-viewer.css) layer(components);
+@import url(components/structure-file-picker.css) layer(components);
 
 @import url(utilities.css) layer(utilities);
