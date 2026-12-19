@@ -1,0 +1,3 @@
+ - Be able to select multiple jigsaw blocks and edit them at once
+ - Be able to place jigsaw blocks, chests and destroy blocks and roll back changes if needed
+ - Be able to "cut" big .schem or .nbt files to smaller ones with automatic button cutter
