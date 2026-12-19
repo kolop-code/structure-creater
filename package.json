@@ -1,5 +1,6 @@
 {
   "name": "structure-creator",
+  "homepage": "https://kolop-code.github.io/structure-creator/",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,10 +8,13 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "predeploy": "npm run build",
+    "deploy": "gh-pages -d dist"
   },
   "dependencies": {
     "block-model-renderer": "^3.4.0",
+    "gh-pages": "^6.3.0",
     "jszip": "^3.10.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
