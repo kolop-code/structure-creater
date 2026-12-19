@@ -2,6 +2,7 @@ import {JSX, useState} from "react";
 import {SceneViewer} from "./components/SceneViewer";
 import {setMinecraftServerVersion} from "../public/utilities/minecraftRenderer";
 import {StructureFilePicker} from "./components/StructureFilePicker";
+import {Sidebar} from "./components/Sidebar";
 
 export function App(): JSX.Element {
     const [structureFile, setStructureFile] = useState<File>();
@@ -11,7 +12,8 @@ export function App(): JSX.Element {
     return (
         <>
             <SceneViewer file={structureFile}/>
-            <StructureFilePicker onFileSelect={setStructureFile}/>
+            {/*<StructureFilePicker onFileSelect={setStructureFile}/>*/}
+            <Sidebar onFileSelect={setStructureFile}/>
         </>
     );
 }

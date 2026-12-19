@@ -1,8 +1,9 @@
 
 .file-picker {
-    position: absolute;
     top: 50px;
     left: 50px;
+    display: flex;
+    flex-direction: column;
 }
 
 .file-picker__input {}
