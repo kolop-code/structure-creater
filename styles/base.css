@@ -1,0 +1,21 @@
+html, body, #root {
+    min-height: 100%;
+}
+
+body {
+    background: var(--color-canvas);
+    color: var(--color-text);
+    font-family: "Minecraft", sans-serif;;
+    text-shadow: var(--color-text-shadow) 2px 2px;
+    font-size: var(--font-size-s);
+}
+
+button, input {
+    color: inherit;
+    font: inherit;
+}
+
+:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 3px;
+}
